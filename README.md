@@ -1,10 +1,19 @@
 # Octozoa: a Living Core architecture
 
+![A core with eight arms: five hold feature blocks, three join neighbour cores, and an AI sub-core sits inside the core](docs/octozoa.png)
+
 Research in progress, December 2026. The name joins two animals. The octopus has a central brain and arms that also act by themselves. The bryozoa are tiny colony animals that join together and regrow a worn-out part in the same place. It asks how to build software now that AI has made code cheap to write: a small, stable **core** runs features stored as data (**blocks**), each in a named **slot**, behind a **gate** that tries every new block on a copy of the data.
 
 The experimental skill `dev-workflow:octozoa`, in [ai-harness](https://github.com/longlephucwork/ai-harness), delivers stories this way. The files here were moved from `research/octozoa/` in that repository, where their earlier history remains.
 
 This is a design draft with three small trials and one second app. Nothing here shows yet that the design beats a plainly organised app.
+
+## See it
+
+Once GitHub Pages is switched on for this repository, these run in the browser with nothing to install:
+
+- [The animation](https://longlephucwork.github.io/octozoa/trials/animation/): click a block to break it and watch the core freeze it and grow a replacement.
+- [Trial 3](https://longlephucwork.github.io/octozoa/trials/trial-3-living-core/): the working app, in Vietnamese. Its "Lõi" page has sample blocks to try, including a broken one.
 
 ## Contents
 

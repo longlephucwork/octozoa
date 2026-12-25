@@ -1,6 +1,6 @@
 # Octozoa: a Living Core architecture
 
-Draft · 25 December 2026
+Le Phuc Long · Draft · 25 December 2026
 
 ## Summary
 

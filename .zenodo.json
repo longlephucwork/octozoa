@@ -1,0 +1,8 @@
+{
+  "title": "Octozoa: a Living Core architecture",
+  "upload_type": "software",
+  "description": "A design draft for software in a time when AI makes code cheap to write: a small, stable core runs features stored as data (blocks), each in a named slot, behind a gate that tries every new block on a copy of the data. A block that fails is frozen and replaced, not patched. Includes the draft paper, four research reports and three small trial apps.",
+  "creators": [{ "name": "Le, Phuc Long" }],
+  "license": "MIT",
+  "keywords": ["software architecture", "self-adaptive systems", "AI-assisted software engineering", "plug-in architecture"]
+}
