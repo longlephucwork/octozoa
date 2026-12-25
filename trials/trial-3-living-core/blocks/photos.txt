@@ -8,9 +8,12 @@
       throw new Error('Không đọc được ảnh này. Hãy chọn ảnh JPG, PNG hoặc WebP.');
     }
     const scale = Math.min(1, 900 / Math.max(picture.width, picture.height));
-    const canvas = Object.assign(document.createElement('canvas'), { width: picture.width * scale, height: picture.height * scale });
+    const canvas = new OffscreenCanvas(Math.max(1, picture.width * scale), Math.max(1, picture.height * scale));
     canvas.getContext('2d').drawImage(picture, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL('image/jpeg', 0.7);
+    const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.7 })).arrayBuffer());
+    let letters = '';
+    for (const byte of bytes) letters += String.fromCharCode(byte);
+    return `data:image/jpeg;base64,${btoa(letters)}`;
   }
   return {
     actions: {

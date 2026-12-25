@@ -1,5 +1,5 @@
 // The living part of the core: a library of blocks for each slot, and the reflex that freezes a broken block.
-// It knows no block by name and never runs block code itself: `check` (the gate) is passed in.
+// It knows no block by name and never runs block code itself: `check` (the gate) is passed in, and may answer later, because the sandbox does.
 //
 // lib = { slots: { slot: { entries: [{ name, text, state, why? }], faults, freezes, locked } }, memory: [case], log: [{ at, text }], brain?: see brain.js }
 // A case is { slot, from, why, data, state }: the data on which block `from` failed. state is 'kept' or 'retired'.
@@ -29,23 +29,23 @@ export const empty = (slots) => ({ slots: Object.fromEntries(slots.map((slot) =>
 export const texts = (lib) =>
   Object.fromEntries(Object.entries(lib.slots).flatMap(([slot, s]) => s.entries.filter((e) => e.state === 'active').map((e) => [slot, e.text])));
 
-const fails = (check, t, data) => { try { check(t, data); return null; } catch (err) { return err.message; } };
+const fails = async (check, t, data) => { try { await check(t, data); return null; } catch (err) { return err.message; } };
 
 /** The gate. `check(texts, data?)` must throw if the app would not run with these blocks, on the live data or on the data given.
  * A candidate must also pass every remembered case of its slot. A refused block never enters the library. */
-export function admit(lib, slot, name, text, check) {
+export async function admit(lib, slot, name, text, check) {
   const next = structuredClone(lib);
   const s = slotOf(next, slot);
   if (s.entries.some((e) => e.name === name)) throw new Error(`Khe "${slot}" đã có khối tên "${name}".`);
-  check({ ...texts(next), [slot]: text });
+  await check({ ...texts(next), [slot]: text });
   for (const c of next.memory.filter((m) => m.slot === slot && m.state === 'kept')) {
     // A case the running block itself now fails on has gone stale: it no longer tells good from bad.
-    if (texts(next)[slot] && fails(check, texts(next), c.data)) {
+    if (texts(next)[slot] && await fails(check, texts(next), c.data)) {
       c.state = 'retired';
       say(next, `Ca nhớ từ "${c.from}" đã cũ: khối đang chạy cũng hỏng trên nó. Lõi cho nghỉ.`);
       continue;
     }
-    const why = fails(check, { ...texts(next), [slot]: text }, c.data);
+    const why = await fails(check, { ...texts(next), [slot]: text }, c.data);
     if (why) throw new Error(`Khối này hỏng ở một ca lõi đã nhớ từ "${c.from}": ${why}`);
   }
   s.entries.push({ name, text, state: s.entries.some((e) => e.state === 'active') ? 'standby' : 'active' });
@@ -119,22 +119,25 @@ export function fault(lib, slot, why) {
 
 /** The memory gate. A failure becomes a remembered case only if it is checked: the frozen block fails on this data again,
  * and another approved block of the slot passes on it. Otherwise the cause may be the data, and the lesson would be wrong. */
-export function remember(lib, slot, from, why, data, check) {
+export async function remember(lib, slot, from, why, data, check) {
   const next = structuredClone(lib);
   const s = slotOf(next, slot);
   const refuse = (reason) => { say(next, `Cổng trí nhớ không nhận ca từ "${from}": ${reason}.`); return next; };
   if (next.memory.some((m) => m.slot === slot && m.from === from && m.state === 'kept')) return refuse('đã có ca này');
   const base = texts(next);
   const failure = (on) => fails(check, { ...base, [slot]: entryOf(s, from).text }, on);
-  const otherPasses = (on) => s.entries.some((e) => e.state !== 'frozen' && !fails(check, { ...base, [slot]: e.text }, on));
-  const first = failure(data);
+  const otherPasses = async (on) => {
+    for (const e of s.entries) if (e.state !== 'frozen' && !(await fails(check, { ...base, [slot]: e.text }, on))) return true;
+    return false;
+  };
+  const first = await failure(data);
   if (!first) return refuse('lỗi không lặp lại được');
-  if (!otherPasses(data)) return refuse('không có khối nào khác chạy được trên dữ liệu này, nên nguyên nhân có thể ở ngoài khối');
+  if (!(await otherPasses(data))) return refuse('không có khối nào khác chạy được trên dữ liệu này, nên nguyên nhân có thể ở ngoài khối');
   // Keep no more of the user's data than the lesson needs: leave out every slot without which the same failure still shows.
   let kept = data;
   for (const key of Object.keys(data)) {
     const { [key]: _, ...less } = kept;
-    if (failure(less) === first && otherPasses(less)) kept = less;
+    if (await failure(less) === first && await otherPasses(less)) kept = less;
   }
   if (JSON.stringify(kept).length > CASE_SIZE) return refuse('dữ liệu quá lớn');
   next.memory = [{ slot, from, why, data: structuredClone(kept), state: 'kept' }, ...next.memory].slice(0, CASES);

@@ -50,7 +50,7 @@ export async function grow(lib, slot, brain, check, wait = WAIT) {
       let name = `${shown.frozen.name}-ai`;
       for (let n = 2; next.slots[slot].entries.some((e) => e.name === name); n++) name = `${shown.frozen.name}-ai${n}`;
       try {
-        const grown = admit(next, slot, name, text, (t, on) => check(t, on, { slot, text: shown.frozen.text })); // must also keep the frozen block's own tests
+        const grown = await admit(next, slot, name, text, (t, on) => check(t, on, { slot, text: shown.frozen.text })); // must also keep the frozen block's own tests
         grown.brain = { ...b, failed: 0 };
         say(grown, `Não mọc "${name}" cho khe "${slot}" sau ${tries} lần thử. Khối đang dự phòng, chờ chủ chọn.`);
         return { lib: grown, name, tries };
@@ -69,8 +69,8 @@ export async function grow(lib, slot, brain, check, wait = WAIT) {
 }
 
 /** Puts the result of `grow` into the library as it is now. The brain is slow, so the library may have changed since it was asked. */
-export function settle(now, slot, { lib, name }, check) {
-  const next = name ? admit(now, slot, name, lib.slots[slot].entries.find((e) => e.name === name).text, check) : structuredClone(now);
+export async function settle(now, slot, { lib, name }, check) {
+  const next = name ? await admit(now, slot, name, lib.slots[slot].entries.find((e) => e.name === name).text, check) : structuredClone(now);
   next.brain = lib.brain;
   say(next, lib.log[0].text);
   return next;
