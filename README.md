@@ -46,7 +46,7 @@ Then open <http://localhost:8000>. Tests need Node 20 or later.
 ## Limits
 
 - One author, one browser, no login, no server, no shared database.
-- Blocks run with the page's full rights: load only block text you trust.
+- Blocks run with the page's full rights, also while the gate tries them: load only block text you trust. A block that never finishes hangs the page.
 - The core notices a block that fails. A wrong result is caught only where a slot test or a block test covers it.
 - The AI sub-core is a first step only: it grows a replacement for a frozen block when asked. The brain needs a page host that offers an AI model (`window.claude.use("sample")`); opened from a plain web server, the trial runs without it. Outside the page, two real AI models each grew a working replacement for one easy bug.
 - The paper's three diagrams are not in this copy.

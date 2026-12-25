@@ -21,6 +21,8 @@ export const html = (parts, ...values) => new Html(parts.reduce((out, part, i) =
 
 const METHODS = { items: ['list'], page: ['view'], itemExtra: ['view'], rule: ['check'] };
 const PORTS = [...Object.keys(METHODS), 'signals', 'answers'];
+const TEXT = 20_000; // characters one form field may hold
+const FILE = 20_000_000; // bytes one uploaded file may hold
 const DEPTH = 5; // a signal sent while receiving a signal: how deep this may go before the core stops it
 
 function check(id, block, loaded) {
@@ -37,9 +39,12 @@ function check(id, block, loaded) {
 
 /** `texts` is { slot: text }, `compile(text)` gives the function in it, `storeFor(slot)` the slot's storage: { get(), set(value) }.
  * `hooks.fault(slot, error)` is told when a block fails inside another block's work. `hooks.signal(name, payload)` and
- * `hooks.action(name, form)` see every signal sent and every action that ran, so the gate can replay real examples. */
+ * `hooks.action(name, form)` see every signal sent and every action that ran, so the gate can replay real examples.
+ * `hooks.healthy(slot)` is told when an action used a block and it did not fail; `hooks.refused(name, reason)` when a rule stopped an action. */
 export function start(texts, compile, storeFor, hooks = {}) {
-  const onFault = hooks.fault ?? (() => {});
+  const used = new Set(); // blocks that worked in the action now running
+  const failed = new Set(); // blocks that failed in it
+  const onFault = (slot, err) => { failed.add(slot); hooks.fault?.(slot, err); };
   const blocks = [];
   const problems = [];
   let depth = 0;
@@ -69,6 +74,7 @@ export function start(texts, compile, storeFor, hooks = {}) {
           if (!Object.hasOwn(b.signals ?? {}, name)) continue;
           try {
             b.signals[name](structuredClone(payload));
+            used.add(b.id);
           } catch (err) {
             onFault(b.id, err);
           }
@@ -82,7 +88,9 @@ export function start(texts, compile, storeFor, hooks = {}) {
       const b = blocks.find((other) => Object.hasOwn(other.answers ?? {}, name));
       if (!b) return undefined;
       try {
-        return b.answers[name](...args);
+        const answer = b.answers[name](...args);
+        used.add(b.id);
+        return answer;
       } catch (err) {
         onFault(b.id, err);
         return undefined;
@@ -106,19 +114,29 @@ export function start(texts, compile, storeFor, hooks = {}) {
       const [id, action] = name.split('.');
       const block = blocks.find((b) => b.id === id);
       if (!Object.hasOwn(block?.actions ?? {}, action)) throw new Error(`Không có thao tác ${name}`);
-      for (const b of blocks.filter((other) => other.rule)) {
-        let reason;
-        try {
-          reason = b.rule.check(name, form);
-        } catch (err) {
-          // A rule that cannot be checked refuses the action; the reflex freezes the rule block if it keeps failing.
-          onFault(b.id, err);
-          throw new Error('Chưa kiểm được một quy tắc nên thao tác này tạm dừng. Hãy thử lại.');
+      for (const value of form.values()) if (typeof value === 'string' ? value.length > TEXT : value.size > FILE) throw new Error('Nội dung hoặc tệp này quá lớn.');
+      used.clear();
+      failed.clear();
+      const refuse = (reason) => { hooks.refused?.(name, reason); throw new Error(reason); };
+      try {
+        for (const b of blocks.filter((other) => other.rule)) {
+          let reason;
+          try {
+            reason = b.rule.check(name, form);
+            used.add(b.id);
+          } catch (err) {
+            onFault(b.id, err);
+          }
+          // A rule that cannot be checked refuses the action, also when it is the block answering its question that failed.
+          // The reflex freezes the block that keeps failing.
+          if (failed.size) refuse('Chưa kiểm được một quy tắc nên thao tác này tạm dừng. Hãy thử lại.');
+          if (reason) refuse(String(reason));
         }
-        if (reason) throw new Error(String(reason));
+        await block.actions[action](form);
+        hooks.action?.(name, form);
+      } finally {
+        for (const slot of used) if (!failed.has(slot)) hooks.healthy?.(slot);
       }
-      await block.actions[action](form);
-      hooks.action?.(name, form);
     },
     /** Used by the gate only, on a copy of the data. Asks every rule about every action, and replays the signals in `seen`.
      * Throws on the first failure. Returns the signal names some block receives but no example exists for. */

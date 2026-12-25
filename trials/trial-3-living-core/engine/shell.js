@@ -1,6 +1,6 @@
 // The browser side: keeps the library and the data in storage, compiles blocks, draws pages, and calls the reflex when a block fails.
-import { grow, prompt, reset } from './brain.js';
-import { admit, empty, fault, forget, healthy, remember, texts, thaw, use } from './core.js';
+import { grow, prompt, reset, settle } from './brain.js';
+import { admit, empty, fault, forget, healthy, remember, say, texts, thaw, use } from './core.js';
 import { html, start, tryOut } from './engine.js';
 import { checkKeeps, checkSlots, SLOT_TESTS } from './slots.js';
 
@@ -60,9 +60,14 @@ let app;
 let sample = null; // the page's way to ask an AI model; null when this view has none
 let message = '';
 let faults = [];
+let growing = false;
+const note = (text) => { const lib = structuredClone(state.lib); say(lib, text); save({ ...state, lib }); };
+const well = (slot) => { if (state.lib.slots[slot].faults) save({ ...state, lib: healthy(state.lib, slot) }); };
 const boot = () => {
   app = start(texts(state.lib), compile, storeFor, {
     fault: (slot, err) => faults.push([slot, `${err.name}: ${err.message}`]),
+    healthy: well,
+    refused: (name, reason) => note(`Quy tắc từ chối thao tác ${name}: ${reason}`),
     signal: (name, payload) => save({ ...state, seen: { ...state.seen, signals: { ...state.seen.signals, [name]: structuredClone(payload) } } }),
     action: (name, form) => save({ ...state, seen: { ...state.seen, actions: { ...state.seen.actions, [name]: textOnly(form) } } }),
   });
@@ -75,7 +80,14 @@ const manage = {
     const name = String(form.get('name')).trim();
     if (!/^[a-z][a-z0-9-]*$/.test(name)) throw new Error('Tên khối chỉ gồm chữ thường không dấu, số và gạch nối.');
     const text = String(form.get('text')).trim().replace(/;$/, '');
-    change(admit(state.lib, slot, name, text, gate));
+    let next;
+    try {
+      next = admit(state.lib, slot, name, text, gate);
+    } catch (err) {
+      note(`Cổng từ chối "${name}" ở khe "${slot}": ${err.message}`);
+      throw err;
+    }
+    change(next);
     const { untested } = gate({ ...texts(state.lib), [slot]: text });
     message = `Cổng đã nhận "${name}".${untested.length ? ` Chưa thử được tín hiệu ${untested.join(', ')} vì chưa có lần gửi nào để làm mẫu.` : ''}`;
   },
@@ -84,10 +96,17 @@ const manage = {
   forget(form) { change(forget(state.lib, Number(form.get('index')))); },
   async grow(form) {
     if (!sample) throw new Error('Lần xem này không có não AI.');
+    if (growing) throw new Error('Não đang mọc một khối khác. Hãy chờ xong.');
+    growing = true;
     $('status').textContent = 'Não đang mọc một khối mới. Việc này có thể mất một phút…';
-    const result = await grow(state.lib, String(form.get('slot')), async (shown) => (await sample(prompt(shown), { cache: false })).text, gate);
-    change(result.lib);
-    message = state.lib.log[0];
+    try {
+      const slot = String(form.get('slot'));
+      const result = await grow(state.lib, slot, async (shown) => (await sample(prompt(shown), { cache: false })).text, gate);
+      change(settle(state.lib, slot, result, gate));
+      message = state.lib.log[0].text;
+    } finally {
+      growing = false;
+    }
   },
   reset() { change(reset(state.lib)); },
 };
@@ -115,7 +134,7 @@ const page = {
     <h2>Trí nhớ của lõi</h2><p>Khi đóng băng một khối, lõi giữ lại dữ liệu đã làm nó hỏng. Cổng trí nhớ chỉ nhận ca nào lặp lại được và có khối khác chạy tốt trên đó. Khối mới phải qua được mọi ca đang giữ.</p>
     <ul class="memory">${state.lib.memory.length ? state.lib.memory.map((c, i) => html`<li class="${c.state}"><b>Khe ${c.slot}, từ "${c.from}"</b><span>${c.state === 'kept' ? 'Đang giữ' : 'Đã nghỉ'}</span>
       <form data-do="manage.forget"><input type="hidden" name="index" value="${String(i)}"><button id="forget-${String(i)}">Quên</button></form><small>${c.why}</small></li>`) : html`<li>Chưa nhớ ca nào.</li>`}</ul>
-    <h2>Nhật ký của lõi</h2><ol class="log">${state.lib.log.length ? state.lib.log.map((line) => html`<li>${line}</li>`) : html`<li>Chưa có gì.</li>`}</ol>`,
+    <h2>Nhật ký của lõi</h2><ol class="log">${state.lib.log.length ? state.lib.log.map((line) => html`<li>${line.text ? `${new Date(line.at).toLocaleString('vi-VN')} · ` : ''}${line.text ?? line}</li>`) : html`<li>Chưa có gì.</li>`}</ol>`,
 };
 
 /** Draws the current page. A block that fails is retried, then frozen by the reflex, and the page is drawn again with what is left. */
@@ -131,13 +150,13 @@ function view(slug) {
       faults.push([current.id, `${err.name}: ${err.message}`]);
     }
     if (!faults.length) {
-      if (current.id && state.lib.slots[current.id].faults) save({ ...state, lib: healthy(state.lib, current.id) });
+      if (current.id) well(current.id);
       return { pages, current, body };
     }
     for (const [slot, why] of faults.splice(0)) {
       const result = fault(state.lib, slot, why);
       change(result.frozen ? remember(result.lib, slot, result.frozen, why, state.data, gate) : result.lib);
-      if (result.did !== 'retry') message = state.lib.log.slice(0, 3).reverse().join(' ');
+      if (result.did !== 'retry') message = state.lib.log.slice(0, 3).reverse().map((line) => line.text ?? line).join(' ');
     }
   }
   throw new Error('Lõi không vẽ được trang nào.');
@@ -177,6 +196,13 @@ document.addEventListener('click', async (e) => {
 });
 document.addEventListener('change', (e) => {
   if ('submit' in e.target.dataset && e.target.files.length) e.target.form.requestSubmit();
+});
+// Another tab saved: take its state, so this tab does not write over it.
+addEventListener('storage', (e) => {
+  if (e.key !== KEY || !e.newValue || !app) return;
+  state = JSON.parse(e.newValue);
+  boot();
+  draw();
 });
 addEventListener('hashchange', () => { message = ''; draw(); });
 

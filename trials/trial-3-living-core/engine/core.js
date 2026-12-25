@@ -1,7 +1,7 @@
 // The living part of the core: a library of blocks for each slot, and the reflex that freezes a broken block.
 // It knows no block by name and never runs block code itself: `check` (the gate) is passed in.
 //
-// lib = { slots: { slot: { entries: [{ name, text, state, why? }], faults, freezes, locked } }, memory: [case], log: [text], brain?: see brain.js }
+// lib = { slots: { slot: { entries: [{ name, text, state, why? }], faults, freezes, locked } }, memory: [case], log: [{ at, text }], brain?: see brain.js }
 // A case is { slot, from, why, data, state }: the data on which block `from` failed. state is 'kept' or 'retired'.
 // state is 'active' (fills the slot), 'standby' (approved, the way back) or 'frozen' (failed while running, kept as evidence).
 
@@ -9,6 +9,8 @@ export const FAULTS = 3; // failed draws in a row before the active block is fro
 export const FREEZES = 2; // freezes in a row before the core stops switching and waits for the owner
 export const CASES = 10; // remembered cases kept; the oldest is dropped
 export const CASE_SIZE = 200_000; // characters of data one case may hold
+
+export const LINES = 100; // log lines kept
 
 const slotOf = (lib, slot) => {
   if (!Object.hasOwn(lib.slots, slot)) throw new Error(`Không có khe "${slot}".`);
@@ -19,7 +21,7 @@ const entryOf = (s, name) => {
   if (!entry) throw new Error(`Không có khối "${name}".`);
   return entry;
 };
-export const say = (lib, text) => { lib.log = [text, ...lib.log].slice(0, 30); };
+export const say = (lib, text) => { lib.log = [{ at: Date.now(), text }, ...lib.log].slice(0, LINES); };
 
 export const empty = (slots) => ({ slots: Object.fromEntries(slots.map((slot) => [slot, { entries: [], faults: 0, freezes: 0, locked: false }])), memory: [], log: [] });
 
@@ -77,7 +79,7 @@ export function thaw(lib, slot, name) {
   return next;
 }
 
-/** A block drew its page without failing. */
+/** A block drew its page, or did its part in an action, without failing. */
 export function healthy(lib, slot) {
   const s = slotOf(lib, slot);
   if (!s.faults && !s.freezes) return lib;
@@ -122,11 +124,20 @@ export function remember(lib, slot, from, why, data, check) {
   const s = slotOf(next, slot);
   const refuse = (reason) => { say(next, `Cổng trí nhớ không nhận ca từ "${from}": ${reason}.`); return next; };
   if (next.memory.some((m) => m.slot === slot && m.from === from && m.state === 'kept')) return refuse('đã có ca này');
-  if (JSON.stringify(data).length > CASE_SIZE) return refuse('dữ liệu quá lớn');
   const base = texts(next);
-  if (!fails(check, { ...base, [slot]: entryOf(s, from).text }, data)) return refuse('lỗi không lặp lại được');
-  if (!s.entries.some((e) => e.state !== 'frozen' && !fails(check, { ...base, [slot]: e.text }, data))) return refuse('không có khối nào khác chạy được trên dữ liệu này, nên nguyên nhân có thể ở ngoài khối');
-  next.memory = [{ slot, from, why, data: structuredClone(data), state: 'kept' }, ...next.memory].slice(0, CASES);
+  const failure = (on) => fails(check, { ...base, [slot]: entryOf(s, from).text }, on);
+  const otherPasses = (on) => s.entries.some((e) => e.state !== 'frozen' && !fails(check, { ...base, [slot]: e.text }, on));
+  const first = failure(data);
+  if (!first) return refuse('lỗi không lặp lại được');
+  if (!otherPasses(data)) return refuse('không có khối nào khác chạy được trên dữ liệu này, nên nguyên nhân có thể ở ngoài khối');
+  // Keep no more of the user's data than the lesson needs: leave out every slot without which the same failure still shows.
+  let kept = data;
+  for (const key of Object.keys(data)) {
+    const { [key]: _, ...less } = kept;
+    if (failure(less) === first && otherPasses(less)) kept = less;
+  }
+  if (JSON.stringify(kept).length > CASE_SIZE) return refuse('dữ liệu quá lớn');
+  next.memory = [{ slot, from, why, data: structuredClone(kept), state: 'kept' }, ...next.memory].slice(0, CASES);
   say(next, `Cổng trí nhớ nhận ca từ "${from}". Khối mới của khe "${slot}" phải qua được ca này.`);
   return next;
 }

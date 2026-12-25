@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { admit, empty, fault, FAULTS, forget, healthy, remember, texts, thaw, use } from '../engine/core.js';
 import { start, tryOut } from '../engine/engine.js';
 import { checkKeeps, checkSlots } from '../engine/slots.js';
-import { BREAK, grow, prompt, reset, TRIES } from '../engine/brain.js';
+import { BREAK, grow, prompt, reset, settle, TRIES } from '../engine/brain.js';
 
 const read = (path) => readFileSync(new URL(`../${path}.txt`, import.meta.url), 'utf8');
 const compile = (text) => new Function(`return (${text}\n);`)();
@@ -102,7 +102,7 @@ test('the memory gate refuses a lesson it cannot check', () => quiet(() => {
   const poison = { checklist: 'not a list' };
   const out = remember(lib, 'report', 'bar', 'x', poison, gate(data));
   assert.equal(out.memory.length, 0);
-  assert.match(out.log[0], /ngoài khối/);
+  assert.match(out.log[0].text, /ngoài khối/);
 }));
 
 test('a remembered case goes stale when the running block also fails on it, and is retired', () => quiet(() => {
@@ -255,4 +255,39 @@ test('block tests: a replacement must keep what the frozen block showed, and a b
   assert.equal(result.tries, 2);
   admit(lib, 'report', 'plain2', read('blocks/report'), gate(data)); // the same plain block is fine when it replaces nothing
   assert.throws(() => admit(lib, 'report', 'liar', bar.replace("'██· 2 trên 3'", "'███ 2 trên 3'"), gate(done(2))), /không giữ được phép thử của chính nó/);
+});
+
+test('a rule refuses the action when the block answering its question fails, and the answering block is blamed', async () => {
+  const data = done(2);
+  const told = { fault: [], healthy: [], refused: [] };
+  const hooks = { fault: (slot) => told.fault.push(slot), healthy: (slot) => told.healthy.push(slot), refused: (name) => told.refused.push(name) };
+  const photos = "() => ({ answers: { 'photo.has': (id) => { if (id === 'v3') throw new Error('storage'); return true; } } })";
+  const app = start({ ...texts(first(data)), photos, rules: read('samples/rule-photo') }, compile, (id) => ({ get: () => data[id], set: (v) => { data[id] = v; } }), hooks);
+  await assert.rejects(app.run('checklist.toggle', form('v3')), /quy tắc/);
+  assert.equal(data.checklist[3].done, false);
+  assert.deepEqual(told, { fault: ['photos'], healthy: ['rules'], refused: ['checklist.toggle'] });
+  await app.run('checklist.toggle', form('v4')); // it answers again: both blocks did their part
+  assert.equal(data.checklist[4].done, true);
+  assert.deepEqual(told.healthy, ['rules', 'photos', 'rules']);
+  await assert.rejects(app.run('checklist.add', new Map([['title', 'x'.repeat(20_001)]])), /quá lớn/);
+});
+
+test('a remembered case keeps only the slots the failure needs', () => quiet(() => {
+  const { data, lib } = frozenBar();
+  const mem = remember(lib, 'report', 'bar', 'x', { ...data, photos: { v1: 'private' }, activity: [] }, gate(data));
+  assert.deepEqual(Object.keys(mem.memory[0].data), ['checklist']);
+}));
+
+test('a slow brain does not undo what changed while it was thinking, and a silent one is given up', async () => {
+  const { data, lib } = afterFreeze();
+  const fixed = read('samples/report-bar').replace('3 - done', 'Math.max(0, 3 - done)');
+  const result = await grow(lib, 'report', async () => fixed, gate(data));
+  const meanwhile = admit(lib, 'activity', 'log', read('samples/activity'), gate(data));
+  const out = settle(meanwhile, 'report', result, gate(data));
+  assert.equal(out.slots.activity.entries.length, 1);
+  assert.equal(out.slots.report.entries.at(-1).name, 'bar-ai');
+  assert.equal(out.brain.calls, 1);
+  const silent = await grow(lib, 'report', () => new Promise(() => {}), gate(data), 5);
+  assert.match(silent.why, /không trả lời/);
+  assert.equal(settle(meanwhile, 'report', silent, gate(data)).slots.activity.entries.length, 1);
 });
