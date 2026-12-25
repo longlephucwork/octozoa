@@ -53,29 +53,52 @@ export function start(texts, compile, storeFor, hooks = {}) {
   let depth = 0;
   let running;
   let calls = 0;
+  const loops = new WeakMap(); // error of a loop through the core: the slot that was looping
+  /** Counts a failure against `slot`, unless another block was looping: then the error goes on to that one. */
+  const blame = (slot, err) => {
+    if (loops.has(err)) {
+      if (loops.get(err) !== slot) throw err;
+      calls = 0;
+    }
+    onFault(slot, err);
+  };
   const inside = (slot, work) => {
-    if ((calls += 1) > CALLS) throw new Error('Các khối gọi nhau quá nhiều lần.');
+    if ((calls += 1) > CALLS) {
+      const err = new Error('Khối này gọi lõi quá nhiều lần.');
+      loops.set(err, running);
+      throw err;
+    }
     const outer = running;
-    hooks.inside?.(running = slot);
+    running = slot;
+    hooks.inside?.(slot);
     try {
       return work();
     } finally {
-      hooks.inside?.(running = outer);
+      running = outer;
+      hooks.inside?.(outer);
     }
   };
   const api = {
+    /** The items, or an empty list when no block provides them or the one that does fails: that is never the fault of the block asking. */
     items() {
       const provider = blocks.find((b) => b.items);
-      if (!provider) throw new Error('Chưa có khối nào cung cấp danh sách việc.');
-      return structuredClone(inside(provider.id, () => provider.items.list()));
+      if (!provider) return [];
+      try {
+        const list = inside(provider.id, () => structuredClone(provider.items.list()));
+        if (!Array.isArray(list) || !list.every((i) => ['id', 'title', 'room'].every((key) => typeof i?.[key] === 'string'))) throw new Error('items.list phải trả về danh sách việc, mỗi việc có id, title và room.');
+        return list;
+      } catch (err) {
+        blame(provider.id, err);
+        return [];
+      }
     },
     // One broken extra must not take the item down with it.
     extras: (item, { readOnly = false } = {}) =>
       blocks.filter((b) => b.itemExtra).map((b) => {
         try {
-          return inside(b.id, () => b.itemExtra.view(structuredClone(item), { readOnly }));
+          return inside(b.id, () => new Html(text(b.itemExtra.view(structuredClone(item), { readOnly })))); // made text here, so a bad result counts against this block
         } catch (err) {
-          onFault(b.id, err);
+          blame(b.id, err);
           return '';
         }
       }),
@@ -91,7 +114,7 @@ export function start(texts, compile, storeFor, hooks = {}) {
             inside(b.id, () => b.signals[name](structuredClone(payload)));
             used.add(b.id);
           } catch (err) {
-            onFault(b.id, err);
+            blame(b.id, err);
           }
         }
       } finally {
@@ -103,11 +126,11 @@ export function start(texts, compile, storeFor, hooks = {}) {
       const b = blocks.find((other) => Object.hasOwn(other.answers ?? {}, name));
       if (!b) return undefined;
       try {
-        const answer = structuredClone(inside(b.id, () => b.answers[name](...structuredClone(args))));
+        const answer = inside(b.id, () => structuredClone(b.answers[name](...structuredClone(args))));
         used.add(b.id);
         return answer;
       } catch (err) {
-        onFault(b.id, err);
+        blame(b.id, err);
         return undefined;
       }
     },
@@ -125,7 +148,7 @@ export function start(texts, compile, storeFor, hooks = {}) {
   }
   return {
     problems,
-    pages: blocks.filter((b) => b.page).map((b) => ({ ...b.page, id: b.id, view: () => inside(b.id, () => b.page.view()) })),
+    pages: blocks.filter((b) => b.page).map((b) => ({ ...b.page, id: b.id, view: () => inside(b.id, () => String(b.page.view())) })),
     async run(name, form) {
       const [id, action] = name.split('.');
       const block = blocks.find((b) => b.id === id);
@@ -138,15 +161,15 @@ export function start(texts, compile, storeFor, hooks = {}) {
         for (const b of blocks.filter((other) => other.rule)) {
           let reason;
           try {
-            reason = inside(b.id, () => b.rule.check(name, form));
+            reason = inside(b.id, () => String(b.rule.check(name, form) || ''));
             used.add(b.id);
           } catch (err) {
-            onFault(b.id, err);
+            blame(b.id, err);
           }
           // A rule that cannot be checked refuses the action, also when it is the block answering its question that failed.
           // The reflex freezes the block that keeps failing.
           if (failed.size) refuse('Chưa kiểm được một quy tắc nên thao tác này tạm dừng. Hãy thử lại.');
-          if (reason) refuse(String(reason));
+          if (reason) refuse(reason);
         }
         await inside(id, () => block.actions[action](form));
         hooks.action?.(name, form);

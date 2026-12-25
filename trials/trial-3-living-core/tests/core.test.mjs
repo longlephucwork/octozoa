@@ -290,3 +290,19 @@ test('a slow brain does not undo what changed while it was thinking, and a silen
   assert.match(silent.why, /không trả lời/);
   assert.equal((await settle(meanwhile, 'report', silent, gate(data))).slots.activity.entries.length, 1);
 });
+
+test('a bad result counts against the block that gave it, never against the block that asked', async () => {
+  const data = done(2);
+  const good = texts(await first(data));
+  const draw = (changed, slug) => {
+    const blamed = [];
+    const app = start({ ...good, ...changed }, compile, (id) => ({ get: () => data[id], set: (v) => { data[id] = v; } }), { fault: (slot) => blamed.push(slot) });
+    app.pages.find((p) => p.slug === slug).view();
+    return [...new Set(blamed)];
+  };
+  for (const list of ['() => 42', '() => [null]', "() => { throw new Error('x'); }", "() => [{ get id() { throw new Error('x'); } }]"]) assert.deepEqual(draw({ checklist: `() => ({ items: { list: ${list} } })` }, 'bien-ban'), ['checklist']);
+  assert.deepEqual(draw({ photos: "() => ({ itemExtra: { view: () => ({ toString() { throw new Error('x'); } }) } })" }, 'khach'), ['photos']);
+  assert.deepEqual(draw({ photos: '({ items }) => ({ itemExtra: { view() { while (items()); } } })' }, 'khach'), ['photos']); // a loop through the core
+  const { checklist: _, ...rest } = good; // with the slot empty the other pages still draw
+  start(rest, compile, (id) => ({ get: () => data[id], set() {} })).pages.forEach((p) => p.view());
+});

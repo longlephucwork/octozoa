@@ -46,7 +46,7 @@ Then open <http://localhost:8000>. Tests need Node 20 or later; the browser test
 ## Limits
 
 - One author, one browser, no login, no server, no shared database.
-- In trials 1 and 2 blocks run with the page's full rights: load only block text you trust. In trial 3 they run in a sandbox with no network, storage or page access and a time limit. Only its author has attacked it, in Chromium, and a block that uses all the memory is not stopped.
+- In trials 1 and 2 blocks run with the page's full rights: load only block text you trust. In trial 3 they run in a sandbox with no network, storage or page access and a time limit. Its author and an AI reviewer have attacked it, in Chromium only, and a block that uses all the memory is not stopped.
 - The core notices a block that fails. A wrong result is caught only where a slot test or a block test covers it.
 - The AI sub-core is a first step only: it grows a replacement for a frozen block when asked. The brain needs a page host that offers an AI model (`window.claude.use("sample")`); opened from a plain web server, the trial runs without it. Outside the page, two real AI models each grew a working replacement for one easy bug.
 - The paper's three diagrams are not in this copy.
