@@ -39,3 +39,9 @@ Then open <http://localhost:8000>. Tests need Node 20 or later.
 - The core notices a block that fails. A wrong result is caught only where a slot test or a block test covers it.
 - The AI sub-core is a first step only: it grows a replacement for a frozen block when asked. The brain needs a page host that offers an AI model (`window.claude.use("sample")`); opened from a plain web server, the trial runs without it. Outside the page, two real AI models each grew a working replacement for one easy bug.
 - The paper's three diagrams are not in this copy.
+
+## Licence and citing
+
+- Code in `trials/`: MIT, see [`LICENSE`](LICENSE).
+- The paper, the reports and this README: CC BY 4.0, see [`LICENSE-docs.md`](LICENSE-docs.md).
+- To cite this work, use [`CITATION.cff`](CITATION.cff), or the "Cite this repository" button on GitHub.

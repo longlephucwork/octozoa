@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+title: "Octozoa: a Living Core architecture"
+type: software
+authors:
+  - family-names: "Le"
+    given-names: "Phuc Long"
+date-released: "2026-12-25"
+repository-code: "https://github.com/longlephucwork/octozoa"
+url: "https://github.com/longlephucwork/octozoa"
+license: MIT
+abstract: >-
+  A design draft for software in a time when AI makes code cheap to write:
+  a small, stable core runs features stored as data (blocks), each in a named
+  slot, behind a gate that tries every new block on a copy of the data. A block
+  that fails is frozen and replaced, not patched. With three small trial apps.
+keywords:
+  - software architecture
+  - self-adaptive systems
+  - AI-assisted software engineering
+  - plug-in architecture
