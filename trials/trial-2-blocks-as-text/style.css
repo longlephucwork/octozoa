@@ -1,0 +1,39 @@
+:root{color-scheme:light dark;--bg:light-dark(#fff,#161412);--ink:light-dark(#1b1714,#f6f1ec);--soft:light-dark(#625a53,#b8aea5);--line:light-dark(#d9d2cb,#403a35);--hi:light-dark(#ff6a1a,#ff6a1a);--on:#1b1714}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Be Vietnam Pro",system-ui,sans-serif;overflow-x:clip}
+header,main,footer,#status{padding-inline:max(16px,calc((100vw - 960px)/2))}
+header{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center;background:var(--on);color:#fff;padding-block:8px}
+nav{display:flex;flex-wrap:wrap;gap:0 20px}
+nav a{color:#fff;text-decoration:none;padding:10px 0;min-height:44px;border-bottom:3px solid transparent}
+nav a[aria-current]{border-color:var(--hi);font-weight:600}
+#status{margin:0;background:#b3261e;color:#fff}#status:not(:empty){padding-block:12px}
+main{padding-block:32px}footer{padding-block:24px;color:var(--soft);font-size:14px}
+h1{font-size:clamp(26px,4.5vw,40px);line-height:1.12;font-weight:800;margin:0 0 12px;text-wrap:balance}h2{font-size:20px;margin:32px 0 4px}
+.hero{display:flex;gap:clamp(16px,4vw,40px);align-items:center;background:var(--hi);color:var(--on);margin:-32px calc(50% - 50vw) 0;padding:28px max(16px,calc((100vw - 960px)/2))}
+.hero p{margin:0}.hero .big{flex:none;font-size:clamp(110px,24vw,220px);line-height:.85;font-weight:800;font-variant-numeric:tabular-nums}
+.add{display:grid;grid-template-columns:2fr 1fr auto;gap:12px;align-items:end;padding:24px 0}
+label{display:grid;gap:4px;font-weight:600;font-size:14px}
+input,select{font:inherit;font-size:16px;font-weight:400;min-height:46px;width:100%;padding:8px 12px;border:1px solid var(--soft);border-radius:4px;background:var(--bg);color:var(--ink)}
+button{font:inherit;font-weight:600;min-height:46px;padding:8px 20px;border:0;border-radius:4px;background:var(--ink);color:var(--bg);cursor:pointer}
+:focus-visible,.photo label:focus-within{outline:3px solid var(--hi);outline-offset:2px}
+.items{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink)}
+.items li{display:flex;gap:16px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.items div{flex:1}strong{font-weight:600;overflow-wrap:anywhere}small{display:block;font-size:14px;color:var(--soft)}
+.items .done strong{color:var(--soft);text-decoration:line-through}
+.tick{display:grid;place-items:center;width:44px;padding:0;min-height:44px;border:2px solid var(--ink);background:none}
+.tick[aria-pressed=true]{background:var(--hi);border-color:var(--hi)}
+.tick[aria-pressed=true]::after{content:"";width:10px;height:18px;margin-top:-5px;border:solid var(--on);border-width:0 4px 4px 0;rotate:45deg}
+img{display:block;width:88px;height:66px;object-fit:cover;border-radius:4px}
+.photo label{position:relative;cursor:pointer;min-height:44px;align-content:center;text-align:center;text-decoration:underline}
+.photo input{position:absolute;inset:0;opacity:0;height:100%;cursor:pointer}
+.report li{padding:10px 0;border-bottom:1px solid var(--line)}.report ol{padding-left:28px}.report img{margin-top:8px;width:160px;height:120px}
+.bar{height:20px;background:var(--line)}.bar i{display:block;height:100%;background:var(--hi)}
+.slots{display:grid;gap:20px;max-width:440px;margin-top:24px}
+@media(max-width:600px){.add{grid-template-columns:1fr}}
+@media print{header,footer,#status{display:none}}
+textarea{font:14px/1.45 ui-monospace,Menlo,Consolas,monospace;width:100%;padding:12px;border:1px solid var(--soft);border-radius:4px;background:var(--bg);color:var(--ink);resize:vertical}
+.ingest{display:grid;gap:14px;margin-top:16px}.ingest button{justify-self:start}
+.samples{display:flex;flex-wrap:wrap;gap:8px}.samples button,.items form button:not(.tick){background:none;color:var(--ink);border:1px solid var(--soft);padding:8px 12px;font-size:14px}
+.items form button[aria-pressed=true]:not(.tick){background:var(--hi);color:var(--on);border-color:var(--hi)}
+#status{background:var(--ink);color:var(--bg)}

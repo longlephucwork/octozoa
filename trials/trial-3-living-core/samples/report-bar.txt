@@ -1,0 +1,17 @@
+({ html, items, extras }) => ({
+  page: {
+    slug: 'bien-ban',
+    title: 'Biên bản',
+    view() {
+      const all = items();
+      const done = all.filter((i) => i.done).length;
+      return html`<article class="report"><h1>Biên bản có thanh tiến độ</h1>
+        <p>Tiến độ: ${'█'.repeat(done)}${'·'.repeat(3 - done)} ${done} trên ${all.length} việc</p>
+        <ol>${all.map((i) => html`<li><strong>${i.title}</strong><small>${i.room} · ${i.done ? 'Đã xong' : 'Chưa xong'}</small>${extras(i, { readOnly: true })}</li>`)}</ol></article>`;
+    },
+  },
+  keeps: [
+    { name: 'hai việc xong trong ba: thanh có hai ô đầy', data: { checklist: [{ id: 'a', title: 'A', room: 'P', done: true }, { id: 'b', title: 'B', room: 'P', done: true }, { id: 'c', title: 'C', room: 'P', done: false }] }, shows: '██· 2 trên 3' },
+    { name: 'chưa việc nào xong: thanh trống', data: { checklist: [{ id: 'a', title: 'A', room: 'P', done: false }] }, shows: '··· 0 trên 1' },
+  ],
+})

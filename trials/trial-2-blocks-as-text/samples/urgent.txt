@@ -1,0 +1,17 @@
+({ html, store }) => ({
+  actions: {
+    toggle(form) {
+      const id = form.get('id');
+      const urgent = store.get() ?? [];
+      store.set(urgent.includes(id) ? urgent.filter((x) => x !== id) : [...urgent, id]);
+    },
+  },
+  itemExtra: {
+    view(item, { readOnly }) {
+      const on = (store.get() ?? []).includes(item.id);
+      if (readOnly) return on ? html`<b>Gấp</b>` : '';
+      return html`<form data-do="urgent.toggle"><input type="hidden" name="id" value="${item.id}">
+        <button id="urgent-${item.id}" aria-pressed="${String(on)}">${on ? 'Đang gấp' : 'Đánh dấu gấp'}</button></form>`;
+    },
+  },
+})

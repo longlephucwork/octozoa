@@ -1,0 +1,16 @@
+({ html, store, items }) => {
+  const note = (text) => store.set([{ text, at: Date.now() }, ...(store.get() ?? [])].slice(0, 30));
+  return {
+    signals: {
+      'item.toggled': (e) => note(`${e.done ? 'Đã xong' : 'Mở lại'}: ${e.title}`),
+      'photo.added': (e) => note(`Thêm ảnh cho: ${items().find((i) => i.id === e.id)?.title ?? 'một việc'}`),
+    },
+    page: {
+      slug: 'hoat-dong',
+      title: 'Hoạt động',
+      view: () => html`<h1>Hoạt động gần đây</h1><ol class="log">${(store.get() ?? []).length
+        ? store.get().map((n) => html`<li>${new Date(n.at).toLocaleTimeString('vi-VN')} · ${n.text}</li>`)
+        : html`<li>Chưa có gì. Hãy đánh dấu một việc.</li>`}</ol>`,
+    },
+  };
+}

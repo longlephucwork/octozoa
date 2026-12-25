@@ -1,0 +1,12 @@
+({ html, items, extras }) => ({
+  page: {
+    slug: 'bien-ban',
+    title: 'Biên bản',
+    view() {
+      const all = items();
+      // Draws without failing, but the result is wrong: every item is written as finished.
+      return html`<article class="report"><h1>Biên bản gọn</h1><p>Tổng số: ${all.length} việc</p>
+        <ol>${all.map((i) => html`<li><strong>${i.title}</strong><small>${i.room} · Đã xong</small>${extras(i, { readOnly: true })}</li>`)}</ol></article>`;
+    },
+  },
+})

@@ -1,0 +1,12 @@
+({ ask, items }) => ({
+  rule: {
+    // A rule across two blocks. It names an action and a question, never a block.
+    check(action, form) {
+      if (action !== 'checklist.toggle') return;
+      const item = items().find((i) => i.id === form.get('id'));
+      if (!item || item.done) return;
+      // No answer means the photo slot is empty: the rule cannot ask for what nobody can give.
+      if (ask('photo.has', item.id) === false) return 'Hãy thêm ảnh trước khi đánh dấu xong việc này.';
+    },
+  },
+})

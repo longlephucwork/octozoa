@@ -1,0 +1,7 @@
+({ html, items }) => ({
+  page: {
+    slug: 'bien-ban',
+    title: 'Biên bản',
+    view: () => html`<h1>${items().first.title}</h1>`,
+  },
+})

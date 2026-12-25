@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Octozoa: the living core</title>
+<meta name="claude:search" content="An animated picture of a software architecture drawn as a living creature. An octopus-like creature: a glowing central core with eyes and a small AI sub-core inside it grows feature blocks on five of its eight red arms, and the other three arms join it to smaller neighbour cores, with signals passing along them. Tap a block to break it and the core freezes it; the core then grows a replacement in the same slot. Dark, organic, game-like look.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark;--bg:#0d0908;--ink:#f1e6cf;--soft:#b3a28a;--bone:#d9c9a8;--blood:#c8362b;--ember:#ff8a3c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+header,section,footer{padding-inline:max(16px,calc((100vw - 980px)/2))}
+header{padding-block:22px 10px}
+h1{letter-spacing:.04em;text-transform:uppercase;font:700 clamp(30px,5vw,44px)/1.05 Georgia,"Times New Roman",serif;margin:0 0 6px;color:var(--bone)}
+p{margin:0;color:var(--soft);max-width:62ch}
+canvas{display:block;width:100%;cursor:pointer}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;padding-block:14px 6px}
+button{font:600 15px Inter,system-ui,sans-serif;min-height:44px;padding:8px 16px;border-radius:22px;border:1.5px solid var(--bone);color:var(--ink);background:#1d1512;cursor:pointer}
+button:focus-visible{outline:3px solid var(--ember);outline-offset:2px}
+ul{list-style:none;margin:0;padding:10px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px 28px}
+li{display:grid;grid-template-columns:18px 1fr;gap:10px;color:var(--soft)}
+li b{color:var(--ink);font-weight:600}
+li i{width:18px;height:18px;border-radius:50%;margin-top:3px}
+footer{padding-block:22px 28px;color:#8f7f6c;font-size:14px}
+</style></head>
+<body>
+<header><h1>Octozoa: the living core</h1><p>The app as a creature with eight arms: the core stays, grows its blocks, freezes a broken one, and joins other cores into a colony.</p></header>
+<canvas id="c" role="img" aria-label="A glowing core with eight red arms. Five hold feature blocks; three join it to smaller neighbour cores, and signals move along them. A broken block is frozen and a replacement grows in its slot."></canvas>
+<section>
+<div class="ctl" id="ctl" aria-label="Blocks"></div>
+<p>Tap a block to break it. The core freezes it, lets go, and grows a replacement in the same slot.</p>
+<ul>
+<li><i style="background:radial-gradient(#fff3c9,#ff8a3c)"></i><span><b>Central core.</b> Fixed rules, tests and version history. Only the owner changes it.</span></li>
+<li><i style="background:#ff8a3c"></i><span><b>AI sub-core.</b> The small orb inside the core. It chooses blocks, and grows a new one when none fits.</span></li>
+<li><i style="background:#7d1712"></i><span><b>Reflex layer.</b> Vital signs and fast fixed rules.</span></li>
+<li><i style="background:none;border:3px solid #d9c9a8"></i><span><b>Gate.</b> The membrane. It tests every new block before it joins the library.</span></li>
+<li><i style="background:#c8362b"></i><span><b>Arms.</b> Eight of them. Five are slots, each holding one block.</span></li>
+<li><i style="background:radial-gradient(#ffb347,#3a0b08)"></i><span><b>Neighbour cores.</b> Three arms join other Octozoa. Signals pass both ways, and the cores never reach into each other.</span></li>
+<li><i style="background:#1d1512;border:1.5px solid #d9c9a8;border-radius:5px"></i><span><b>Blocks.</b> Features stored as text. The core grows them; a broken one is frozen, not deleted.</span></li>
+</ul>
+</section>
+<footer>A picture of the idea, not a running system.</footer>
+<script>
+{
+const c = document.getElementById('c'), x = c.getContext('2d'), ctl = document.getElementById('ctl');
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const blocks = ['Checklist', 'Photos', 'Report', 'Client view', 'Urgent'].map((name, i) => {
+  const bad = false;
+  return { name, bad, on: true, k: 0, p: 1, g: 1, a: (i * 72 - 90) * Math.PI / 180, ph: i * 1.7 };
+});
+let W = 0, H = 0, R = 0, cx = 0, cy = 0;
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = (t) => t * t * (3 - 2 * t);
+const specks = Array.from({ length: 90 }, (_, i) => [Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1, Math.abs(Math.sin(i * 78.233) * 12543.123) % 1, 0.4 + (i % 5) * 0.35]);
+
+function size() {
+  const d = Math.min(devicePixelRatio || 1, 2);
+  W = c.clientWidth;
+  H = Math.max(400, Math.min(640, W * 0.72));
+  c.style.height = H + 'px';
+  c.width = W * d; c.height = H * d;
+  x.setTransform(d, 0, 0, d, 0, 0);
+  cx = W / 2; cy = H / 2; R = Math.min(W, H) * 0.17;
+}
+const links = [18, 90, 162].map((d, i) => ({ a: d * Math.PI / 180, g: 1, ph: 9 + i * 2.3, link: true })); // arms that join neighbour cores
+const pos = (b) => [cx + Math.cos(b.a) * Math.min(W * 0.4, W / 2 - 58), cy + Math.sin(b.a) * (H / 2 - 46)];
+const dot = (px, py, r) => { x.beginPath(); x.arc(px, py, r, 0, 7); x.fill(); };
+
+function tentacle(b, t) {
+  const sx = cx + Math.cos(b.a) * R * 0.92, sy = cy + Math.sin(b.a) * R * 0.92, [px, py] = pos(b);
+  const full = Math.hypot(px - sx, py - sy), ux = (px - sx) / full, uy = (py - sy) / full;
+  const len = (full - (b.link ? R * 0.3 : 26)) * b.g, thick = b.link ? 0.13 : 0.2, n = Math.max(20, Math.round(len / 4)), held = b.g > 0.97;
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const u = i / n, env = held ? Math.sin(Math.PI * u) : Math.sin(Math.PI * u / 1.5);
+    const w = Math.sin(u * 7 - t * 2 + b.ph) * (9 + (1 - b.g) * 16) * env + (1 - b.g) * Math.sin(u * 3 + t * 1.3 + b.ph) * 14 * u;
+    pts.push([sx + ux * len * u - uy * w, sy + uy * len * u + ux * w, lerp(R * thick, 3.5, u), u]);
+  }
+  x.fillStyle = '#2b0806';
+  for (const [a, e, r] of pts) dot(a, e, r + 2.5);
+  for (const [a, e, r, u] of pts) { x.fillStyle = `hsl(${4 + u * 8} 72% ${27 + u * 16}%)`; dot(a, e, r); }
+  x.fillStyle = 'rgba(255,160,130,.3)';
+  for (const [a, e, r] of pts) dot(a + uy * r * 0.35, e - ux * r * 0.35 - r * 0.2, r * 0.38);
+  x.fillStyle = 'rgba(241,205,185,.6)'; // suckers
+  pts.forEach(([a, e, r], i) => { if (i % 5 === 2 && r > 4.5) dot(a - uy * r * 0.45, e + ux * r * 0.45, r * 0.24); });
+  if (b.link) {
+    x.fillStyle = '#ffd08a'; // signals, one each way
+    for (const k of [0, 0.5]) { const u = ((t * 0.35 + k + b.ph) % 1), q = pts.at(Math.round((k ? 1 - u : u) * n)); dot(q[0], q[1], 3.2); }
+  }
+  return pts.at(-1);
+}
+
+function neighbour(b, t) {
+  const [px, py] = pos(b), r = Math.max(13, R * 0.28);
+  x.strokeStyle = '#8c1b15'; x.lineWidth = 3; x.lineCap = 'round';
+  for (let i = 0; i < 7; i++) {
+    const a = b.a + Math.PI + (i - 3) * 0.62 + Math.PI, w = Math.sin(t * 2 + i + b.ph) * 0.25;
+    if (i === 3) continue;
+    x.beginPath(); x.moveTo(px + Math.cos(a) * r, py + Math.sin(a) * r);
+    x.quadraticCurveTo(px + Math.cos(a + w) * r * 1.6, py + Math.sin(a + w) * r * 1.6, px + Math.cos(a - w) * r * 2.1, py + Math.sin(a - w) * r * 2.1); x.stroke();
+  }
+  x.fillStyle = '#170d0a'; dot(px, py, r);
+  x.lineWidth = 2; x.strokeStyle = '#d9c9a8'; x.beginPath(); x.arc(px, py, r, 0, 7); x.stroke();
+  const g = x.createRadialGradient(px, py, 0, px, py, r * 0.8);
+  g.addColorStop(0, '#ffe2a6'); g.addColorStop(0.5, 'rgba(255,138,60,.7)'); g.addColorStop(1, 'rgba(255,90,40,0)');
+  x.fillStyle = g; dot(px, py, r * (0.7 + 0.1 * Math.sin(t * 2.3 + b.ph)));
+}
+
+function tile(b) {
+  const [px, py] = pos(b), w = 104, h = 36;
+  x.font = '600 13px Inter, system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineWidth = 1.5;
+  if (b.k > 0) {
+    const gy = py + (Math.sin(b.a) > 0.1 ? 44 : -44) * ease(Math.min(1, b.p / 0.3));
+    x.beginPath(); x.roundRect(px - w / 2, gy - h / 2, w, h, 8);
+    x.fillStyle = '#10161a'; x.fill(); x.setLineDash([5, 4]); x.strokeStyle = '#6f8fa3'; x.stroke(); x.setLineDash([]);
+    x.fillStyle = '#8fb0c4'; x.fillText('frozen', px, gy + 1);
+  }
+  x.globalAlpha = b.p < 0.3 ? 0 : (b.p - 0.3) / 0.7;
+  x.beginPath(); x.roundRect(px - w / 2, py - h / 2, w, h, 8);
+  x.fillStyle = '#1d1512'; x.fill(); x.strokeStyle = b.p < 1 ? '#ff8a3c' : '#d9c9a8'; x.stroke();
+  x.fillStyle = '#f1e6cf'; x.fillText(b.name, px, py + 1);
+  x.globalAlpha = 1;
+}
+
+function draw(ms) {
+  const t = still ? 1.2 : ms / 1000;
+  const bg = x.createRadialGradient(cx, cy, R * 0.5, cx, cy, Math.max(W, H) * 0.7);
+  bg.addColorStop(0, '#3a2219'); bg.addColorStop(0.45, '#1c1310'); bg.addColorStop(1, '#0d0908');
+  x.fillStyle = bg; x.fillRect(0, 0, W, H);
+  x.fillStyle = 'rgba(217,201,168,.10)';
+  for (const [a, e, r] of specks) dot(a * W, e * H, r);
+
+  const flash = false;
+  for (const b of blocks) {
+    b.p = still ? 1 : Math.min(1, b.p + 0.008);
+    b.g = b.p < 0.3 ? 1 - 0.7 * ease(b.p / 0.3) : 0.3 + 0.7 * ease((b.p - 0.3) / 0.7);
+  }
+
+  for (const b of blocks) {
+    const tip = tentacle(b, t);
+    if (b.bad && flash) { x.strokeStyle = '#ff5a4a'; x.lineWidth = 2; x.beginPath(); x.arc(tip[0], tip[1], 9 + 6 * Math.sin(t * 20), 0, 7); x.stroke(); }
+  }
+
+  for (const b of links) { tentacle(b, t); neighbour(b, t); }
+
+  const beat = still ? 0.5 : Math.pow(Math.sin(t * 2.3) * 0.5 + 0.5, 6);
+  x.fillStyle = '#170d0a'; dot(cx, cy, R);
+  x.lineWidth = 4; x.strokeStyle = flash ? '#ff5a4a' : '#d9c9a8'; x.beginPath(); x.arc(cx, cy, R, 0, 7); x.stroke();
+  const rf = x.createRadialGradient(cx, cy, R * 0.5, cx, cy, R * 0.84);
+  rf.addColorStop(0, '#8c1b15'); rf.addColorStop(1, '#3a0b08');
+  x.fillStyle = rf; dot(cx, cy, R * 0.84);
+  x.strokeStyle = 'rgba(255,120,100,.45)'; x.lineWidth = 1.5;
+  for (let i = 0; i < 28; i++) { const a = i * Math.PI / 14, r1 = R * 0.66, r2 = R * (0.74 + 0.07 * beat); x.beginPath(); x.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); x.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2); x.stroke(); }
+  x.fillStyle = '#24110a'; dot(cx, cy, R * 0.62);
+  for (const sgn of [-1, 1]) { // eyes, with the flat pupil of an octopus
+    const ex = cx + sgn * R * 0.5, ey = cy - R * 0.55, er = R * 0.13;
+    x.fillStyle = '#e9d9b4'; x.beginPath(); x.ellipse(ex, ey, er, er * 0.8, 0, 0, 7); x.fill();
+    x.fillStyle = '#120807'; x.beginPath(); x.roundRect(ex - er * 0.7, ey - er * 0.22, er * 1.4, er * 0.44, er * 0.2); x.fill();
+  }
+  const gx = cx - R * 0.2, ox = cx + R * 0.32, orb = R * 0.19;
+  x.strokeStyle = 'rgba(255,138,60,.6)'; x.lineWidth = 2; x.beginPath(); x.moveTo(gx, cy); x.lineTo(ox, cy); x.stroke();
+  const glow = x.createRadialGradient(gx, cy, 0, gx, cy, R * (0.3 + 0.08 * beat));
+  glow.addColorStop(0, '#fff8dc'); glow.addColorStop(0.35, '#ffb347'); glow.addColorStop(0.7, 'rgba(255,90,40,.55)'); glow.addColorStop(1, 'rgba(255,90,40,0)');
+  x.fillStyle = glow; dot(gx, cy, R * 0.4);
+
+  x.fillStyle = '#24110a'; dot(ox, cy, orb); x.strokeStyle = '#ff8a3c'; x.lineWidth = 2; x.beginPath(); x.arc(ox, cy, orb, 0, 7); x.stroke();
+  x.fillStyle = 'rgba(255,138,60,.3)'; dot(ox, cy, orb * 0.5 + 3 * beat);
+  x.fillStyle = '#ffd9a8'; x.font = '600 ' + Math.max(10, orb * 0.8) + 'px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('AI', ox, cy + 1);
+
+  for (const b of blocks) tile(b);
+  if (!still) requestAnimationFrame(draw);
+}
+
+function toggle(i) {
+  const b = blocks.at(i);
+  if (!b) return;
+  b.k += 1; b.p = still ? 1 : 0;
+  if (still) draw(0);
+}
+blocks.forEach((b, i) => {
+  if (b.bad) return;
+  const btn = document.createElement('button');
+  btn.id = 'block-' + i; btn.textContent = 'Break ' + b.name;
+  btn.addEventListener('click', () => toggle(i));
+  ctl.append(btn);
+});
+c.addEventListener('click', (e) => {
+  const r = c.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  toggle(blocks.findIndex((b) => { const [px, py] = pos(b); return Math.abs(mx - px) < 56 && Math.abs(my - py) < 24; }));
+});
+const watch = new ResizeObserver(() => { size(); if (still) draw(0); });
+watch.observe(c);
+size();
+if (still) draw(0); else requestAnimationFrame(draw);
+if (document.fonts) document.fonts.ready.then(() => { if (still) draw(0); });
+}
+</script>
+</body></html>
