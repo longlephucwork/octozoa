@@ -3,8 +3,8 @@ message: "If you use this work, please cite it as below."
 title: "Octozoa: a Living Core architecture"
 type: software
 authors:
-  - family-names: "Le"
-    given-names: "Phuc Long"
+  - family-names: "Le Phuc"
+    given-names: "Long"
 date-released: "2026-12-25"
 repository-code: "https://github.com/longlephucwork/octozoa"
 url: "https://github.com/longlephucwork/octozoa"

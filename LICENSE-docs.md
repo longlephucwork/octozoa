@@ -1,7 +1,7 @@
 # Licence for the text
 
 The paper (`paper.md`), the reports in `reports/`, and the README are
-Copyright (c) 2026 Le Phuc Long and are licensed under the
+Copyright (c) 2026 Long Le Phuc and are licensed under the
 Creative Commons Attribution 4.0 International licence (CC BY 4.0).
 
 You may share and adapt them for any purpose, including commercially,
