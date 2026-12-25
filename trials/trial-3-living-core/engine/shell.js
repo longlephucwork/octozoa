@@ -1,11 +1,14 @@
-// The browser side: keeps the library and the data in storage, compiles blocks, draws pages, and calls the reflex when a block fails.
+// The browser side: keeps the library and the data in storage, asks the sandbox to run the blocks, shows their pages, and calls the reflex
+// when a block fails. No block code runs in this page.
+import { box } from './box.js';
 import { grow, prompt, reset, settle } from './brain.js';
 import { admit, empty, fault, forget, healthy, remember, say, texts, thaw, use } from './core.js';
-import { html, start, tryOut } from './engine.js';
-import { checkKeeps, checkSlots, SLOT_TESTS } from './slots.js';
+import { clean } from './clean.js';
+import { html } from './engine.js';
+import { SLOT_TESTS } from './slots.js';
 
-const FIRST = ['checklist', 'photos', 'report', 'client'];
-const SLOTS = [...FIRST, 'rules', 'activity']; // the last two start empty
+const FIRST = { checklist: 'checklist-1', photos: 'photos-2', report: 'report-1', client: 'client-1' }; // slot: name of the block that comes with the app
+const SLOTS = [...Object.keys(FIRST), 'rules', 'activity']; // the last two start empty
 const SAMPLES = [
   { file: 'report-rooms', slot: 'report', name: 'theo-phong', label: 'Biên bản theo phòng' },
   { file: 'report-bar', slot: 'report', name: 'thanh-tien-do', label: 'Biên bản có lỗi ẩn' },
@@ -16,6 +19,9 @@ const SAMPLES = [
 ];
 const STATES = { active: 'Đang chạy', standby: 'Dự phòng', frozen: 'Đóng băng' };
 const KEY = 'living-trial-4';
+const DRAW = 3000; // milliseconds the blocks may take to draw a page
+const TRY = 5000; // to pass the gate
+const WORK = 15_000; // and to run an action
 const $ = (id) => document.getElementById(id);
 
 // state = { lib: see core.js, data: { slot: anything }, seen: { signals, actions } }. Data belongs to the slot, so it stays when the block changes.
@@ -31,64 +37,55 @@ function save(next) {
   }
   state = next;
 }
-const storeFor = (slot) => ({ get: () => state.data[slot], set: (value) => save({ ...state, data: { ...state.data, [slot]: value } }) });
-
-// Text becomes a function here. An inline script runs at once, so the result is ready on the next line.
-function compile(text) {
-  let problem = 'không có hàm nào trong đoạn này';
-  const onError = (e) => { problem = e.message; e.preventDefault(); };
-  delete window.loadedBlock;
-  addEventListener('error', onError);
-  const script = document.createElement('script');
-  script.textContent = `window.loadedBlock = (${text}\n);`;
-  document.head.append(script);
-  script.remove();
-  removeEventListener('error', onError);
-  if (typeof window.loadedBlock !== 'function') throw new Error(problem);
-  return window.loadedBlock;
+const change = (lib) => save({ ...state, lib });
+/** Changes the library through slow work. If it changed meanwhile, here or in another tab, the work is done again on the new one. */
+async function update(work) {
+  for (;;) {
+    const { lib } = state;
+    const next = await work(lib);
+    if (state.lib === lib) return change(next);
+  }
 }
-const gate = (candidate, data = state.data, keepFrom) => {
-  const result = tryOut(candidate, compile, data, state.seen);
-  checkSlots(candidate, compile);
-  checkKeeps(candidate, compile);
-  if (keepFrom) checkKeeps(candidate, compile, keepFrom);
-  return result;
-};
-const textOnly = (form) => Object.fromEntries([...form.entries()].filter(([, value]) => typeof value === 'string'));
+const gate = (candidate, data = state.data, keep) => box('gate', { texts: candidate, data, seen: state.seen, keep }, TRY);
 
-let app;
 let sample = null; // the page's way to ask an AI model; null when this view has none
 let message = '';
 let faults = [];
+let shown; // the slot whose block drew the page on screen; undefined for the core's own page
 let growing = false;
-const note = (text) => { const lib = structuredClone(state.lib); say(lib, text); save({ ...state, lib }); };
-const well = (slot) => { if (state.lib.slots[slot].faults) save({ ...state, lib: healthy(state.lib, slot) }); };
-const boot = () => {
-  app = start(texts(state.lib), compile, storeFor, {
-    fault: (slot, err) => faults.push([slot, `${err.name}: ${err.message}`]),
-    healthy: well,
-    refused: (name, reason) => note(`Quy tắc từ chối thao tác ${name}: ${reason}`),
-    signal: (name, payload) => save({ ...state, seen: { ...state.seen, signals: { ...state.seen.signals, [name]: structuredClone(payload) } } }),
-    action: (name, form) => save({ ...state, seen: { ...state.seen, actions: { ...state.seen.actions, [name]: textOnly(form) } } }),
-  });
-};
-const change = (lib) => { save({ ...state, lib }); boot(); };
+const note = (text) => { const lib = structuredClone(state.lib); say(lib, text); change(lib); };
+const well = (slot) => { if (state.lib.slots[slot].faults) change(healthy(state.lib, slot)); };
+
+/** Runs one action in the sandbox. What it changed is saved only when it succeeds. */
+async function run(name, form) {
+  let done;
+  try {
+    done = await box('run', { texts: texts(state.lib), data: state.data, name, fields: [...form.entries()] }, WORK);
+  } catch (err) {
+    if (err.hung) faults.push([err.slot ?? name.split('.')[0], 'Timeout']);
+    throw err;
+  }
+  done.healthy.forEach(well);
+  for (const [action, reason] of done.refused) note(`Quy tắc từ chối thao tác ${action}: ${reason}`);
+  faults.push(...done.faults);
+  if (done.error) throw new Error(done.error.message);
+  const seen = { signals: { ...state.seen.signals, ...done.signals }, actions: { ...state.seen.actions, ...done.actions } };
+  save({ ...state, seen, data: { ...state.data, ...done.changed } });
+}
 
 const manage = {
-  admit(form) {
+  async admit(form) {
     const slot = String(form.get('slot'));
     const name = String(form.get('name')).trim();
     if (!/^[a-z][a-z0-9-]*$/.test(name)) throw new Error('Tên khối chỉ gồm chữ thường không dấu, số và gạch nối.');
     const text = String(form.get('text')).trim().replace(/;$/, '');
-    let next;
     try {
-      next = admit(state.lib, slot, name, text, gate);
+      await update((lib) => admit(lib, slot, name, text, gate));
     } catch (err) {
       note(`Cổng từ chối "${name}" ở khe "${slot}": ${err.message}`);
       throw err;
     }
-    change(next);
-    const { untested } = gate({ ...texts(state.lib), [slot]: text });
+    const { untested } = await gate({ ...texts(state.lib), [slot]: text });
     message = `Cổng đã nhận "${name}".${untested.length ? ` Chưa thử được tín hiệu ${untested.join(', ')} vì chưa có lần gửi nào để làm mẫu.` : ''}`;
   },
   use(form) { change(use(state.lib, String(form.get('slot')), String(form.get('name')))); },
@@ -102,7 +99,7 @@ const manage = {
     try {
       const slot = String(form.get('slot'));
       const result = await grow(state.lib, slot, async (shown) => (await sample(prompt(shown), { cache: false })).text, gate);
-      change(settle(state.lib, slot, result, gate));
+      await update((lib) => settle(lib, slot, result, gate));
       message = state.lib.log[0].text;
     } finally {
       growing = false;
@@ -138,58 +135,76 @@ const page = {
 };
 
 /** Draws the current page. A block that fails is retried, then frozen by the reflex, and the page is drawn again with what is left. */
-function view(slug) {
+async function view(slug) {
   for (let turn = 0; turn < 20; turn++) {
-    const pages = [...app.pages, page];
-    const current = pages.find((p) => p.slug === slug) ?? pages[0];
-    let body;
+    let drawn;
     try {
-      body = current.view();
+      drawn = await box('view', { texts: texts(state.lib), data: state.data, slug, core: page.slug }, DRAW);
+      faults.push(...drawn.faults);
     } catch (err) {
-      if (!current.id) throw err;
-      faults.push([current.id, `${err.name}: ${err.message}`]);
+      if (!err.hung || !err.slot) throw err;
+      faults.push([err.slot, 'Timeout']);
     }
     if (!faults.length) {
-      if (current.id) well(current.id);
-      return { pages, current, body };
+      if (Object.keys(drawn.changed).length) save({ ...state, data: { ...state.data, ...drawn.changed } });
+      if (drawn.id) well(drawn.id);
+      return { ...drawn, pages: [...drawn.pages, page] };
     }
     for (const [slot, why] of faults.splice(0)) {
       const result = fault(state.lib, slot, why);
-      change(result.frozen ? remember(result.lib, slot, result.frozen, why, state.data, gate) : result.lib);
+      change(result.lib);
+      // shortcut: a block that never ends leaves no remembered case, because checking it would hang for seconds each time; the gate's time limit is what stops the next one.
+      if (result.frozen && why === 'Timeout') note(`Cổng trí nhớ không thử lại "${result.frozen}" vì khối này không dừng.`);
+      else if (result.frozen) await update((lib) => remember(lib, slot, result.frozen, why, state.data, gate));
       if (result.did !== 'retry') message = state.lib.log.slice(0, 3).reverse().map((line) => line.text ?? line).join(' ');
     }
   }
   throw new Error('Lõi không vẽ được trang nào.');
 }
 
+// Drawing and actions wait for the sandbox, so they take turns.
+let last = Promise.resolve();
+const turn = (work) => (last = last.then(work).catch((err) => { console.error(err); $('status').textContent = err.message; }));
+
 const drafts = () => Object.fromEntries([...document.querySelectorAll('main input[id]:not([type=file]), main textarea')].map((e) => [e.id, e.value]));
-function draw(keep = drafts()) {
+async function draw(done) {
+  const { pages, id, body, problems } = await view(location.hash.slice(1));
+  const keep = Object.fromEntries(Object.entries(drafts()).filter(([field]) => !done?.contains($(field)))); // the fields of a finished form start empty
   const focused = document.activeElement?.id;
-  const { pages, current, body } = view(location.hash.slice(1));
+  const current = pages.find((p) => p.id === id);
+  shown = id;
   $('nav').innerHTML = pages.map((p) => html`<a href="#${p.slug}"${p === current ? html` aria-current="page"` : ''}>${p.title}</a>`).join('');
-  $('main').innerHTML = body;
-  for (const [id, value] of Object.entries(keep)) if ($(id)) $(id).value = value;
+  if (id) $('main').replaceChildren(clean(body));
+  else $('main').innerHTML = page.view();
+  for (const [field, value] of Object.entries(keep)) if ($(field)) $(field).value = value;
   if (focused) $(focused)?.focus();
-  $('status').textContent = [message, ...app.problems, saved ? '' : 'Trình duyệt không cho lưu: dữ liệu sẽ mất khi đóng trang.'].filter(Boolean).join(' ');
+  $('status').textContent = [message, ...problems, saved ? '' : 'Trình duyệt không cho lưu: dữ liệu sẽ mất khi đóng trang.'].filter(Boolean).join(' ');
 }
 
-document.addEventListener('submit', async (e) => {
+document.addEventListener('submit', (e) => {
   e.preventDefault();
-  let keep = drafts();
-  message = '';
-  try {
-    const [owner, name] = e.target.dataset.do.split('.');
-    if (owner === 'manage' && Object.hasOwn(manage, name)) await manage[name](new FormData(e.target));
-    else await app.run(e.target.dataset.do, new FormData(e.target));
-    keep = Object.fromEntries(Object.entries(drafts()).filter(([id]) => !e.target.contains($(id))));
-  } catch (err) {
-    message = `Không thực hiện được: ${err.message}`;
-  }
-  draw(keep);
+  const form = e.target;
+  const fields = new FormData(form);
+  const task = form.getAttribute('data-do') ?? '';
+  const [owner, name] = task.split('.');
+  // Only the core's own page may ask for the core's own work, so a block cannot draw a button that approves a block.
+  const mine = owner === 'manage' && shown === undefined && Object.hasOwn(manage, name);
+  const work = async () => {
+    message = '';
+    try {
+      await (mine ? manage[name](fields) : run(task, fields));
+      return form;
+    } catch (err) {
+      message = `Không thực hiện được: ${err.message}`;
+    }
+  };
+  // The brain may need minutes, so only its result takes a turn.
+  if (mine && name === 'grow') work().then((done) => turn(() => draw(done)));
+  else turn(async () => draw(await work()));
 });
 document.addEventListener('click', async (e) => {
   const { sample, slot, name } = e.target.dataset;
-  if (!sample) return;
+  if (!sample || shown !== undefined) return;
   $('block-slot').value = slot;
   $('block-name').value = name;
   $('block-text').value = await (await fetch(`samples/${sample}.txt`)).text();
@@ -199,12 +214,11 @@ document.addEventListener('change', (e) => {
 });
 // Another tab saved: take its state, so this tab does not write over it.
 addEventListener('storage', (e) => {
-  if (e.key !== KEY || !e.newValue || !app) return;
+  if (e.key !== KEY || !e.newValue || !state) return;
   state = JSON.parse(e.newValue);
-  boot();
-  draw();
+  turn(() => draw());
 });
-addEventListener('hashchange', () => { message = ''; draw(); });
+addEventListener('hashchange', () => turn(() => { message = ''; return draw(); }));
 
 async function open(kept) {
   try {
@@ -212,17 +226,22 @@ async function open(kept) {
   } catch {
     saved = false;
   }
-  if (!state) {
-    state = { lib: empty(SLOTS), data: {}, seen: { signals: {}, actions: {} } };
-    const first = await Promise.all(FIRST.map(async (slot) => (await fetch(`blocks/${slot}.txt`)).text()));
-    save({ ...state, lib: FIRST.reduce((lib, slot, i) => admit(lib, slot, `${slot}-1`, first[i].trim(), gate), state.lib) });
+  state ??= { lib: empty(SLOTS), data: {}, seen: { signals: {}, actions: {} } };
+  for (const [slot, name] of Object.entries(FIRST)) {
+    const { entries } = state.lib.slots[slot];
+    if (entries.some((e) => e.name === name)) continue;
+    const old = entries.find((e) => e.state === 'active');
+    const text = (await (await fetch(`blocks/${slot}.txt`)).text()).trim();
+    await update((lib) => admit(lib, slot, name, text, gate));
+    if (old?.name === `${slot}-1`) change(use(state.lib, slot, name)); // a newer version of the block that came with the app
   }
-  boot();
-  draw(kept ?? {});
+  await draw();
+  for (const [field, value] of Object.entries(kept ?? {})) if ($(field)) $(field).value = value;
   // The answer comes later, or never: the page works without a brain and shows the button once there is one.
-  window.claude?.use?.('sample').then((s) => { sample = s; if (s) draw(); }, () => {});
+  window.claude?.use?.('sample').then((s) => { sample = s; if (s) turn(() => draw()); }, () => {});
 }
 const hot = window.claude?.hot;
 hot?.snapshot?.(drafts);
-if (hot?.ready) hot.ready(open);
-else open(hot?.data);
+const begin = (kept) => turn(() => open(kept));
+if (hot?.ready) hot.ready(begin);
+else begin(hot?.data);

@@ -10,7 +10,8 @@
 //   rule       { check(actionName, formData): reason or nothing }   many; asked before every action, a reason refuses it
 // `api` is what a block is given: { html, store, items(), extras(item, options), signal(name, payload), ask(name, ...args) }.
 // A block never names another block: it sends a signal without knowing who receives it, and asks without knowing who answers.
-// shortcut: a block runs with the page's full rights, so load only text you trust; run blocks in a Worker before strangers write them.
+// In the browser all of this runs in a sandbox (box.js, worker.js). What passes between blocks is copied, so none can change another's data.
+// A block keeps nothing between two calls except what it puts in its store.
 
 const escapes = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 class Html extends String {}
@@ -23,6 +24,7 @@ const METHODS = { items: ['list'], page: ['view'], itemExtra: ['view'], rule: ['
 const PORTS = [...Object.keys(METHODS), 'signals', 'answers'];
 const TEXT = 20_000; // characters one form field may hold
 const FILE = 20_000_000; // bytes one uploaded file may hold
+const CALLS = 20_000; // times the core may enter a block for one start: a loop through the core must end too
 const DEPTH = 5; // a signal sent while receiving a signal: how deep this may go before the core stops it
 
 function check(id, block, loaded) {
@@ -40,7 +42,8 @@ function check(id, block, loaded) {
 /** `texts` is { slot: text }, `compile(text)` gives the function in it, `storeFor(slot)` the slot's storage: { get(), set(value) }.
  * `hooks.fault(slot, error)` is told when a block fails inside another block's work. `hooks.signal(name, payload)` and
  * `hooks.action(name, form)` see every signal sent and every action that ran, so the gate can replay real examples.
- * `hooks.healthy(slot)` is told when an action used a block and it did not fail; `hooks.refused(name, reason)` when a rule stopped an action. */
+ * `hooks.healthy(slot)` is told when an action used a block and it did not fail; `hooks.refused(name, reason)` when a rule stopped an action.
+ * `hooks.inside(slot)` is told which block runs now, so one that never ends can be named. */
 export function start(texts, compile, storeFor, hooks = {}) {
   const used = new Set(); // blocks that worked in the action now running
   const failed = new Set(); // blocks that failed in it
@@ -48,17 +51,29 @@ export function start(texts, compile, storeFor, hooks = {}) {
   const blocks = [];
   const problems = [];
   let depth = 0;
+  let running;
+  let calls = 0;
+  const inside = (slot, work) => {
+    if ((calls += 1) > CALLS) throw new Error('Các khối gọi nhau quá nhiều lần.');
+    const outer = running;
+    hooks.inside?.(running = slot);
+    try {
+      return work();
+    } finally {
+      hooks.inside?.(running = outer);
+    }
+  };
   const api = {
     items() {
       const provider = blocks.find((b) => b.items);
       if (!provider) throw new Error('Chưa có khối nào cung cấp danh sách việc.');
-      return provider.items.list();
+      return structuredClone(inside(provider.id, () => provider.items.list()));
     },
     // One broken extra must not take the item down with it.
     extras: (item, { readOnly = false } = {}) =>
       blocks.filter((b) => b.itemExtra).map((b) => {
         try {
-          return b.itemExtra.view(item, { readOnly });
+          return inside(b.id, () => b.itemExtra.view(structuredClone(item), { readOnly }));
         } catch (err) {
           onFault(b.id, err);
           return '';
@@ -73,7 +88,7 @@ export function start(texts, compile, storeFor, hooks = {}) {
         for (const b of blocks) {
           if (!Object.hasOwn(b.signals ?? {}, name)) continue;
           try {
-            b.signals[name](structuredClone(payload));
+            inside(b.id, () => b.signals[name](structuredClone(payload)));
             used.add(b.id);
           } catch (err) {
             onFault(b.id, err);
@@ -88,7 +103,7 @@ export function start(texts, compile, storeFor, hooks = {}) {
       const b = blocks.find((other) => Object.hasOwn(other.answers ?? {}, name));
       if (!b) return undefined;
       try {
-        const answer = b.answers[name](...args);
+        const answer = structuredClone(inside(b.id, () => b.answers[name](...structuredClone(args))));
         used.add(b.id);
         return answer;
       } catch (err) {
@@ -97,9 +112,10 @@ export function start(texts, compile, storeFor, hooks = {}) {
       }
     },
   };
+  Object.values(api).forEach(Object.freeze); // every block gets these, so none may put anything on them
   for (const [id, source] of Object.entries(texts)) {
     try {
-      const block = compile(source)({ ...api, html, store: storeFor(id) });
+      const block = inside(id, () => compile(source)({ ...api, html, store: storeFor(id) }));
       check(id, block, blocks);
       blocks.push({ ...block, id });
     } catch (err) {
@@ -109,7 +125,7 @@ export function start(texts, compile, storeFor, hooks = {}) {
   }
   return {
     problems,
-    pages: blocks.filter((b) => b.page).map((b) => ({ ...b.page, id: b.id })),
+    pages: blocks.filter((b) => b.page).map((b) => ({ ...b.page, id: b.id, view: () => inside(b.id, () => b.page.view()) })),
     async run(name, form) {
       const [id, action] = name.split('.');
       const block = blocks.find((b) => b.id === id);
@@ -122,7 +138,7 @@ export function start(texts, compile, storeFor, hooks = {}) {
         for (const b of blocks.filter((other) => other.rule)) {
           let reason;
           try {
-            reason = b.rule.check(name, form);
+            reason = inside(b.id, () => b.rule.check(name, form));
             used.add(b.id);
           } catch (err) {
             onFault(b.id, err);
@@ -132,7 +148,7 @@ export function start(texts, compile, storeFor, hooks = {}) {
           if (failed.size) refuse('Chưa kiểm được một quy tắc nên thao tác này tạm dừng. Hãy thử lại.');
           if (reason) refuse(String(reason));
         }
-        await block.actions[action](form);
+        await inside(id, () => block.actions[action](form));
         hooks.action?.(name, form);
       } finally {
         for (const slot of used) if (!failed.has(slot)) hooks.healthy?.(slot);
