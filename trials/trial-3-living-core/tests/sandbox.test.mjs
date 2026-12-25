@@ -75,7 +75,7 @@ test('the HTML of a block cannot run code, load an address or press the core\'s 
   assert.deepEqual(leaks, []);
 });
 
-for (const [how, loop, why] of [['by itself', 'const n = items().length; while (n > 6);', 'Timeout'], ['through the core', 'while (items().length > 6);', 'Error: Các khối gọi nhau quá nhiều lần.']]) {
+for (const [how, loop, why] of [['by itself', 'const n = items().length; while (n > 6);', 'Timeout'], ['through the core', 'while (items().length > 6);', 'Error: Khối này gọi lõi quá nhiều lần.']]) {
   test(`a block that never ends ${how} is stopped and frozen, and the page stays alive`, { skip }, async () => {
     const page = await open();
     await accept(page, 'activity', 'late', `({ html, items }) => ({ page: { slug: 'cham', title: 'Chậm', view: () => { ${loop} return html\`<p>ok</p>\`; } } })`);
