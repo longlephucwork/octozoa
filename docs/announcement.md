@@ -18,7 +18,7 @@ What exists today: a draft paper, three small trial apps, and an animation. In o
 
 What does not exist yet: any proof that this beats a plainly organised app. It is one author and small trials. I am sharing it early to get criticism.
 
-- Animation: https://longlephucwork.github.io/octozoa/trials/animation/
-- Paper and code: https://github.com/longlephucwork/octozoa
+- Animation: https://lpllabs.github.io/octozoa/trials/animation/
+- Paper and code: https://github.com/lpllabs/octozoa
 
 I would most like to hear: where does this break, and who has already built it?

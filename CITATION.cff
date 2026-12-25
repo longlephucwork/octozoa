@@ -6,8 +6,8 @@ authors:
   - family-names: "Le Phuc"
     given-names: "Long"
 date-released: "2026-12-25"
-repository-code: "https://github.com/longlephucwork/octozoa"
-url: "https://github.com/longlephucwork/octozoa"
+repository-code: "https://github.com/lpllabs/octozoa"
+url: "https://github.com/lpllabs/octozoa"
 license: MIT
 abstract: >-
   A design draft for software in a time when AI makes code cheap to write:
